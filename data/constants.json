@@ -22,7 +22,7 @@
     "V" : "Verse",
     "P" : "Pre-chorus",
     "I" : "Intro",
-    "O" : "Outro",
+    "O" : "Outro", 
     "B" : "Bridge",
     "S" : "Separator",
     "T" : "Transition",
@@ -36,15 +36,13 @@
     "DSP": {"lvl": "set", "desc": "Defaults to 1, smallest font"},
     "TYP": {"lvl": "set", "desc": "Set type, must be a chartSetType value"},
     "BPM": {"lvl": "song", "desc": "Beats per minute for metronome"},
-    "RES": {"lvl": "set", "desc": "Type note resolution for metronome, 0 for 16th, 1 for 8th, 2 for quarter"},
     "MTR": {"lvl": "set", "desc": "Describes a measure in RES units"},
-    "TRP": {"lvl": "set", "desc": "Transpose plus or minus a number"}
+    "TRP": {"lvl": "set", "desc": "Transpose plus a number"}
   },
   "chartRowTypes": {
     "M": "chord",
     "1": "note- top line",
-    "2": "note - 2nd line",
-    "3": "note - 3rd line",
+    "2": "note - 2nd line",    "3": "note - 3rd line",
     "B": "bass",
     "T": "text"
   },
@@ -54,7 +52,7 @@
     "NOPDF": 2,
     "PDF": 3
   },
-  "chartRowSequence": "123MBT",
+  "chartRowSequence": "M123BT",
   "icons": {
     "chart": "📈",
     "edit": "📝",
