@@ -45,6 +45,7 @@ print(f'''
 <html><head><title>SongBook{title}</title>
 <script src="../../tomar/js/utils.js"></script>
 <script src="../js/songbook.js" async defer></script>
+<script src="../js/ChartMaker.js" defer></script>
 <script src="../js/metronome26.js" defer></script>
 <script src="//cwilso.github.io/AudioContext-MonkeyPatch/AudioContextMonkeyPatch.js"></script>
 <LINK REL='StyleSheet' HREF='../../tomar/js/tomar.css'  TYPE='text/css' TITLE='ToMarStyle' MEDIA='screen'>
@@ -189,7 +190,7 @@ else:
 							f = form.getvalue(f'TYP{i}', '')
 							if f > '':
 								rev[f].append({"action": "a", "key": form.getvalue(f'LBL{i}', ''), "value": form.getvalue(f'VAL{i}', '')})
-						for f in ['TT', 'DK', 'NT', 'CS'] + list(sb.config["userFields"]):				#single value fields
+						for f in ['TT', 'DK', 'NT', 'CS'] + list(sb.config["userFields"]):		#single value fields
 							rev[f] = form.getvalue(f,'')
 						try:
 							# utils.writeLog(rev)
