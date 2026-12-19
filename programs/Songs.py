@@ -52,12 +52,12 @@ class Songs(object):
 		fileName = os.path.join(self.root, self.appFolder, 'data', 'admin.json')		# songbook admin file
 		with open(fileName,'r',encoding='utf8') as u:
 			self.reposDict = json.load(u)
-		# fileName = os.path.join(self.root, self.appFolder, 'data', 'chordDB.json')		# created by Music.py
-		# with open(fileName,'r',encoding='utf8') as u:
-		# 	self.chordDB = json.load(u)
-		# fileName = os.path.join(self.root, self.appFolder, 'data', 'codeDB.json')		# created by Music.py
-		# with open(fileName,'r',encoding='utf8') as u:
-		# 	self.codeDB = json.load(u)
+		fileName = os.path.join(self.root, self.appFolder, 'data', 'chordDB.json')		# created by Music.py
+		with open(fileName,'r',encoding='utf8') as u:
+			self.chordDB = json.load(u)
+		fileName = os.path.join(self.root, self.appFolder, 'data', 'codeDB.json')		# created by Music.py
+		with open(fileName,'r',encoding='utf8') as u:
+			self.codeDB = json.load(u)
 		fileName = os.path.join(self.root, self.appFolder, 'data', 'musicConstants.json')		# created by Music.py
 		with open(fileName,'r',encoding='utf8') as u:
 			self.musicConstants = json.load(u)
@@ -288,8 +288,8 @@ class Songs(object):
 		rh += f'SBdata["dataList"] = {json.dumps(self.dataList)}; ' 
 		rh += f'SBdata["revData"] = {json.dumps(rev)}; ' 
 		rh += f'SBdata["nextSongID"] = "{utils.formatNumber(utils.baseConvert(len(self.songDict), 32), 3)}"; ' 
-		# rh += f'SBdata["codeDB"] = {json.dumps(self.codeDB)}; '
-		# rh += f'SBdata["chordDB"] = {json.dumps(self.chordDB)}; '
+		rh += f'SBdata["codeDB"] = {json.dumps(self.codeDB)}; '
+		rh += f'SBdata["chordDB"] = {json.dumps(self.chordDB)}; '
 		# rh += f'var myMetronome = new CallableMetronome(60, 4, metronome); '
 		rh += f'var myMetronome; '
 		rh += '</script>'
@@ -500,7 +500,7 @@ class Songs(object):
 			if s in self.songDict: 
 				resultSet["songs"][s] = self.songDict[s]
 				if not reviewMode and "NT" in resultSet["songs"][s]:
-					# resultSet["songs"][song].pop("NT")				# remove the chart input field, it will not be needed here
+					resultSet["songs"][s].pop("NT")				# remove the chart input field, it will not be needed here
 					try:
 						tm = int(self.songDict[s]["TM"])
 					except ValueError:

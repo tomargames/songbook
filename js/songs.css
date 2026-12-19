@@ -1,5 +1,5 @@
 body {
-	background-color: #AAA;
+	background-color: #777;
 	color: #eee;
 	font-family: 'Didact Gothic';
 	font-size: 16px;
@@ -102,7 +102,7 @@ table {
 	color: beige;
 	background-color: #333;
   font-weight: bold;
-  font-size: .8em;
+  font-size: .7em;
   height: .8em;
   padding: 5px;
   text-align: center;
@@ -117,14 +117,13 @@ table {
 {
 	color: black;
   font-weight: bold;
-  font-size: 1em;
-  padding: 7px;
+  font-size: .9em;
 }
 .chartText
 {
 	color: black;
   font-weight: bold;
-  font-size: 1em;
+  font-size: .8em;
 }
 .chartMusic:hover
 {
@@ -134,7 +133,7 @@ table {
 {
 	color: black;
   font-weight: bold;
-  font-size: 1.1em;
+  font-size: .9em;
   padding: 1;
   border: 1px solid #AAA;
   border-radius:12px;
@@ -152,9 +151,8 @@ table {
 .chartMusic.note
 {
   border: none;
-  color: #006600;
-  padding: 5;
-  text-align: left;
+  color: green;
+  padding: 0;
 }
 .chartMusic.suffix
 {

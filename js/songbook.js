@@ -4,9 +4,7 @@ function $(x) {
 function loadJs(x)
 {
 	sessionStorage.setItem('lastSortedCol', -1);
-	var dialog;
-	let CHrec = {};
-	let SBlist = {};
+	var CHrec, SBlist, dialog;
 	let rr = getFromLocal('songBookRR');
 	if (rr == null) {
 		rr = document.gForm.rr.value;
@@ -26,10 +24,8 @@ function loadJs(x)
 		localStorage.setItem("songBookDD", "11111111");
 	}
 	if (rr[0] == "O" && SBdata["songBookDueRange"] == null) {
-		// alert("Set the workload date range on this device.");
-		// settingsDialog();
-		SBdata["songBookDueRange"] = 30;
-		localStorage.setItem("songBookDueRange", "30");
+		alert("Set the workload date range on this device.");
+		settingsDialog();
 	}
 	let app = $("app");
 	app.innerHTML = "";
@@ -132,13 +128,7 @@ function loadJs(x)
 	}
 }
 function metronomeInterface(setIndex, bpm) {
-	if (myMetronome.isPlaying) {
-		myMetronome.stop();
-	} else {
-		myMetronome = new CallableMetronome(parseInt(bpm), CHrec["MTR"], metronome);
-		myMetronome.start();
-	}
-	for (let i = 0; i < CHrec["sets"]; i++) {
+	for (let i = 0; i < CHrec.sets.length; i++) {
 		let metronomeButton = $(`tempoButton${i}`);
 		if (myMetronome.isPlaying) {
 			metronomeButton.style.backgroundColor = "lightgray";
@@ -146,6 +136,13 @@ function metronomeInterface(setIndex, bpm) {
 			metronomeButton.style.backgroundColor = "lightgreen";
 		}
 	}	
+	if (myMetronome.isPlaying) {
+		myMetronome.stop();
+	} else {
+		// myMetronome = new CallableMetronome(parseInt(CHrec["meta"]["BPM"]), CHrec["sets"][setIndex]["meta"]["MTR"], metronome);
+		myMetronome = new CallableMetronome(parseInt(bpm), CHrec["sets"][setIndex]["meta"]["MTR"], metronome);
+		myMetronome.start();
+	}
 }
 function createOption(dict) {
 	let o = document.createElement("option");
@@ -411,6 +408,12 @@ function toggleDiv(id)
 		div.style.display = 'block'
 	}
 }
+function reapplySpecialCharacters(strIn) {
+	let str = strIn.toString().replaceAll('aug', '+');
+	str = str.replaceAll('dim', '°');
+	str = str.replaceAll('hd', '"ø"');
+	return str
+}
 function fixSpecialCharacters(strIn) {
 	let str = strIn.toString().replaceAll('#', 'Q');
 	str = str.replaceAll('+', 'aug');
@@ -456,6 +459,33 @@ function createButton(id, className, functionName, label, hover, image=false, di
 	outerDiv.appendChild(hoverSpan);
 	return outerDiv;
 }
+function displayChord(cell) {
+	// return a TD with container div with chord table (note + suffix)button and hover text
+	// console.log(cell);
+	let TD = document.createElement("td");
+	TD.className = "chartMusic";
+	TD.style.width = "100%";
+	if (SBdata["musicConstants"]["tokens"].includes(cell)) {
+		if (cell == "?") {
+			TD.className = "chartMusic error";
+		} else {
+			TD.className = "chartMusic token";
+		}
+		TD.innerHTML = cell;
+	} else if (cell != "0") {
+		let outerDiv = createDiv("outerDiv", "hoverContainer");	// this holds chordTable and span with hoverText
+		let chordTable = document.createElement("table");		// this holds the parts of the chord
+		chordTable.style.width = "100%";
+		let row = chordTable.insertRow();						// table will only have one row <td> for note, <td> for suffix
+		addTDtoTRtext(cell.note, row, "chartMusic note");	
+		addTDtoTRtext(cell.suffix, row, "chartMusic suffix");
+		let hoverSpan = makeHoverSpan(cell["hover"]);
+		outerDiv.appendChild(chordTable);
+		outerDiv.appendChild(hoverSpan);
+		TD.appendChild(outerDiv);
+	}	
+	return TD;
+}
 function addTDtoTRtext(text, row, className) {
 	// console.log("addTDtoTR adding " + item + " to " + row + ", className is " + className);
 	let col = document.createElement("td");
@@ -474,6 +504,18 @@ function createBorderedTable(border=true) {
 	}
 	return tbl
 }
+async function saveChart(s) {
+	const requestData = new URLSearchParams({"s": s, "g": document.gForm.gId.value, "r": document.gForm.rr.value, "inp": JSON.stringify(CHrec)});
+	const requestOptions = {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: requestData.toString()};
+	let chartStatus;
+	const data = await fetch('CHmgr.py', requestOptions)
+  		.then(response => response.text())
+		.then(data => {
+			chartStatus = parseInt(data.trim());
+			})
+		.catch(error => console.error('Error:', error))
+	return chartStatus;
+}
 function copyChart(argument) {
 	// console.log(`songbook.js=>copyChart("${argument}")`);
 	let xhttp = new XMLHttpRequest();
@@ -490,44 +532,244 @@ function copyChart(argument) {
 	xhttp.open("POST", "getNT.py?g=" + g + "&r=" + r + '&inp=' + argument, true);
 	xhttp.send();
 }
-function showChart(songId, songRec) {
-	let chart = new ChartMaker(songId, songRec);
-	let results = chart.conjureHTML();
-	let setTable = results["chart"];
-	let messages = results["messages"];
-	CHrec = results["meta"];
-	// myMetronome.stop();
-	let displayArea = clearDisplay("chart");
-	displayArea.style.display = "flex";
-	displayArea.style.flexFlow = "row";
-	displayArea.style.gap = "10px";
-	let chartArea = createDiv("chartArea", "panel");
-	displayArea.appendChild(chartArea);
-	chartArea.style.backgroundColor = "purple";
-	// chartArea.style.position = "absolute";
-	chartArea.style.left = "3.3em";
-	chartArea.appendChild(setTable);
-	let messageArea = createDiv("messageArea", "panel");
-	messages.forEach((message) => {
-		messageArea.append(printMessage(message));
-	});
-	displayArea.appendChild(messageArea);
+async function buildCHrec() {
+	// turn editFlag on in sessionStorage
+	// check for valid chart input, starting with a metaLine
+	CHrec["errors"] = [];
+	CHrec["sets"] = [];
+	CHrec["CHcnv"] = {};
+	let ntInput = $("NT");	
+	let sourceLines = (ntInput.value).split("\n");
+	let sourceLineIndex = CHrec["linesInColumn"] = 0;
+	CHrec["currentSetIndex"] = -1;
+	let errorFlag = false;
+	let eof = false;
+	CHrec["meta"] = {};
+	while (eof == false && errorFlag == false && sourceLineIndex < sourceLines.length) {
+		let sourceLine = sourceLines[sourceLineIndex].trimEnd();
+		// console.log(`${sourceLineIndex}: ${sourceLine}`);
+		if (sourceLine.substring(0, 1) == "[" && (sourceLine.substring(1, 2) != "]")) {		// new set, close out old one
+			if (CHrec["sets"].length > 0) {
+				CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["end"] = sourceLineIndex - 1;
+				CHrec["sets"].push({"meta": {...CHrec["sets"][CHrec["currentSetIndex"]]["meta"]}, "lines": []}); 
+			} else{
+				CHrec["sets"].push({"meta": {"TRP": 0, "DSP": "1", "TYP": "M", "PTN": "MT", "RES": "2", "MTR": "A", "start": sourceLineIndex, "end": 0}, "lines": []}); 
+			}
+			CHrec["currentSetIndex"] += 1;
+			let metaLine = sourceLine.replace("[", "");
+			metaLine = metaLine.replace("]", "");
+			let elements = metaLine.split(",")
+			let keyWord = value = '';
+			elements.forEach((elem) => {
+				let elems = elem.split(" ");
+				if (elems.length == 2) {
+					keyWord = elems[0];
+					value = elems[1];
+				} else {
+					keyWord = elems[1];
+					value = elems[2];
+				}
+				if (keyWordIncluded(SBdata["constants"]["metaKeywords"], keyWord)) {
+					if (SBdata["constants"]["metaKeywords"][keyWord]["lvl"] == "set") {
+						CHrec["sets"][CHrec["currentSetIndex"]]["meta"][keyWord] = value;
+					} else {
+						CHrec["meta"][keyWord] = value;
+					}
+				}
+			});
+			// console.log(CHrec);
+			["KEYI", "KEYO"].forEach((keyWord) => {
+				if (!(keyWordIncluded(CHrec["meta"], keyWord))) {
+					CHrec["errors"].push({"sev": 1, "line": sourceLineIndex, "txt": sourceLine.substring(0, 15), "msg": `${keyWord} must be specified in line 1`});
+					errorFlag = true;
+				} else {
+					if (!(keyWordIncluded(SBdata["musicConstants"]["notes"], CHrec["meta"][keyWord]))) {
+						CHrec["errors"].push({"sev": 1, "line": sourceLineIndex, "txt": sourceLine.substring(0, 15), "msg": `${CHrec["meta"][keyWord]}: ${keyWord} must be a valid major key`});
+						errorFlag = true;
+					} 
+				}
+			});
+			if (errorFlag == false) {
+				if (CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["PTN"].substring(0, 1) != "M") {
+					CHrec["errors"].push({"sev": 1, "line": sourceLineIndex, "txt": sourceLine.substring(0, 15), "msg": "Pattern must start with M"});
+					errorFlag = true;
+				} else {
+					let transposeBy = parseInt(CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["TRP"]);
+					if (!(isNaN(transposeBy))) {
+						CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["displayKey"] = SBdata["musicConstants"]["pitches"][SBdata["musicConstants"]["notes"][CHrec["meta"]["KEYO"]] + transposeBy][0];
+						if (!(Object.keys(CHrec["CHcnv"]).includes(CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["TRP"]))) {
+							CHrec["CHcnv"][CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["TRP"]] = {"0": {"name": " "}, "|": {"name": "|"}, ":": {"name": ":"}, "?": {"name": "?"}};
+						}
+					}
+					sourceLineIndex += 1;
+					CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["start"] = sourceLineIndex;
+				} 
+			}
+		} else {
+			if (sourceLineIndex == 0) {
+				CHrec["errors"].push({"sev": 1, "line": sourceLineIndex, "txt": sourceLine.slice(0, 15), "msg": "first line must be metadata"});
+				errorFlag = true;
+			} else if (sourceLine.length == 0) {
+				CHrec["errors"].push({"sev": 0, "line": sourceLineIndex, "txt": sourceLine.slice(0, 15), "msg": "end of input"});
+				eof = true;
+			} else if ((sourceLine.substring(1, 2) == "]")) { // [] inserts a hard rule into current set: "M": "X"
+				CHrec["sets"][CHrec["currentSetIndex"]]["lines"].push([{"M": "X"}]);
+				sourceLineIndex += 1;
+			} else {
+				// first, split the chord line into cells
+				let charIndex = 0;
+				let lineCells = [];	
+				let chordInProgress = '';
+				while (charIndex < sourceLine.length) {
+				// for every character in the line	
+					let chordChar = sourceLine.slice(charIndex, charIndex + 1);
+					if (chordChar > ' ') {
+						// it's not a space
+						if (chordInProgress > '') {
+							// already a chord in progress, add to it
+							chordInProgress += chordChar;
+						} else {
+							// start a new chordInProgress
+							lineCells.push({"start": charIndex});
+
+							chordInProgress = chordChar;
+						}
+					} else if (chordInProgress > '') {
+						// translate the chord to chord code before storing
+						lineCells[lineCells.length - 1]["M"] = convertChordToCode(chordInProgress, sourceLine, sourceLineIndex, CHrec["CHcnv"][CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["TRP"]]);
+						chordInProgress = '';
+					} 
+					charIndex += 1;
+				}
+				if (chordInProgress > '') {
+					lineCells[lineCells.length - 1]["M"] = convertChordToCode(chordInProgress, sourceLine, sourceLineIndex, CHrec["CHcnv"][CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["TRP"]]);
+				}
+				if (lineCells[0]["start"] > 0) { // there's a pick-up, put a blank cell in at the start
+					lineCells.unshift({"start": 0, "M": 0});
+				} 
+				if (!(keyWordIncluded(lineCells[lineCells.length - 1], "M"))) {
+					lineCells.pop();
+				}
+				// now add the rest of the cells in the pattern, in 123T order
+				let subIndex = sourceLineIndex;
+				["1", "2", "3", "T"].forEach((item) => {
+					if (CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["PTN"].indexOf(item) > -1) {
+						subIndex += 1;
+						sourceLine = sourceLines[subIndex];
+						lineCells.forEach ((cell, index) => {
+							let start = end = cell["start"];
+							if (index < lineCells.length - 1) {
+								end = lineCells[index + 1]["start"];
+							} else {
+								end = sourceLine.length;
+							}
+							cell[item] = sourceLine.slice(start, end);
+						});
+					}
+				});
+				CHrec["sets"][CHrec["currentSetIndex"]]["lines"].push(lineCells);
+				sourceLineIndex += CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["PTN"].length;
+			}
+		}
+	}
+	let chartStatus = 0;
+	// console.log(CHrec);
+	if (!errorFlag) {
+		chartStatus = await saveChart(CHrec["id"]);
+		CHrec["errors"].push({"sev": 0, "line": "", "txt": "Chart file save returned", "msg": chartStatus});
+		getCHandDisplayChart(`C${Object.keys(SBlist["songs"])[0]}`);	// C directs it to textArea on chart composer
+	} else {
+		CHrec["errors"].push({"sev": 1, "line": "", "txt": "Chart not saved due to errors", "msg": chartStatus});
+	}
+	sessionStorage.setItem("editFlag", true);
+	sessionStorage.setItem("chartStatus", chartStatus);
+	displayMessages();
 }
-function printMessage(message) {
-	let p = document.createElement("div");
-	p.className = "chartText";
-	p.style.padding = "10px";
-	p.textContent = `${message}`;
-	return p;
+function convertChordToCode(chord, sourceLine, sourceLineIndex, cnvTable) {
+	console.log(chord, SBdata["musicConstants"]["tokens"]);
+	if (keyWordIncluded(SBdata["musicConstants"]["tokens"], chord)) {
+		return chord;
+	}
+	let slash = chord.indexOf("/");
+	let code, cPart, bPart, bCode;
+	if (slash == -1) {
+		cPart = chord;
+		bPart = "";
+	} else {
+		cPart = chord.slice(0, slash);
+		bPart = chord.slice(slash + 1); 
+	}
+	try {
+		bCode = code = SBdata["chordDB"][CHrec["meta"]["KEYI"]][cPart]["code"];
+		if (bPart > "") {
+			let found = false;
+			for (let i = 1; i < SBdata["chordDB"][CHrec["meta"]["KEYI"]][cPart]["notes"].length; i++) {
+				if (bPart == SBdata["chordDB"][CHrec["meta"]["KEYI"]][cPart]["notes"][i]) {
+					code = `${bCode}i${i}`;
+					found = true;
+					break;
+				}
+			}
+			if (!found) {
+				let message = `Note ${bPart} not found in ${code} for key ${CHrec["meta"]["KEYI"]}`;
+				CHrec["errors"].push({"sev": 0, "line": sourceLineIndex, "txt": sourceLine.slice(0, 15), "msg": message});
+			}
+		}
+	}
+	catch (error) {
+		let message = `Chord ${cPart} not found in chordDB for key ${CHrec["meta"]["KEYI"]}, sending ?`;
+		CHrec["errors"].push({"sev": 0, "line": sourceLineIndex, "txt": sourceLine.slice(0, 15), "msg": message});
+		return "?";
+	}
+	if (!(keyWordIncluded(cnvTable, bCode))) {
+		let chordName = SBdata["codeDB"][bCode][CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["displayKey"]];
+		let chordNotes = SBdata["chordDB"][CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["displayKey"]][chordName]["notes"];
+		cnvTable[bCode] = {"name": chordName, "notes": chordNotes};
+	}
+	return code;
+}
+function displayMessages() {
+	let messageArea = $("messageArea");
+	let rslt = CHrec["errors"].pop();
+	let tbl = createBorderedTable();
+	let row = tbl.insertRow();
+	addTDtoTRtext(`${rslt["txt"]}: ${rslt["msg"]}`, row, "listText");
+	CHrec["errors"].forEach((obj) => {
+		row = tbl.insertRow();
+		addTDtoTRtext(`Sev: ${obj["sev"]} Ln ${obj["line"]}: ${obj["txt"]}: ${obj["msg"]}`, row, "listText");
+	});
+	messageArea.appendChild(tbl);
+}
+function chartComposer(setId) {
+	// alert(`in showChartInt, set ${setId}`);	// for cursor placement in NT input field
+	// this will create and save a record for reviewCharts.json
+	// chartTable will either display the assembled line, or the error that it gave
+	$("NT").disabled = false;
+	let songId = setId.substring(0, 3);
+	let set = parseInt(setId.substring(3));
+	let start = ((CHrec["sets"] != null) && (CHrec["sets"].length > 0)) ? 72 * CHrec["sets"][set]["meta"]["start"]: 0;
+	let end = ((CHrec["sets"] != null) && (CHrec["sets"].length > 0)) ? 72 * CHrec["sets"][set]["meta"]["end"]: 0;
+	$("NT").setSelectionRange(start, end);
+	sessionStorage.setItem('editRecord', JSON.stringify(SBlist));			// saving the edit screen to put back up when done, don't need if using modal
+	sessionStorage.setItem("screen", "chart");
+	let infoArea = $("infoArea");
+	infoArea.innerHTML = '';
+	// let chartTable = newBorderedTable();
+	infoArea.appendChild(createActionBar(songId, SBlist["songs"][songId], "editC"));
+	// rightPanel.appendChild(chartTable);
+}
+function addTextRow(msg, tbl) {
+	let row = tbl.insertRow();
+	addTDtoTRtext(msg, row);
 }
 function startTimer(e) {
-	if (chartRec["startTime"] > 0) {
-		clearInterval(chartRec["interval"]);
+	if (CHrec["startTime"] > 0) {
+		clearInterval(CHrec["interval"]);
 	} else {
-		chartRec["startTime"] = parseInt(Date.now());
+		CHrec["startTime"] = parseInt(Date.now());
 		let tb = $("timerButton");
 		tb.textContent = SBdata["constants"]["icons"]["stop"];
-		chartRec["interval"] = setInterval(showTime, 1000);
+		CHrec["interval"] = setInterval(showTime, 1000);
 	}
 	e.preventDefault();
 }
@@ -538,8 +780,8 @@ function timerDisplay(secs) {
 }
 function showTime(){
 	let current = parseInt(Date.now());
-	chartRec["elapsed"] = parseInt((current - chartRec["startTime"]) / 1000);	
-	document.getElementsByClassName("clock")[0].innerHTML = timerDisplay(chartRec["elapsed"]);
+	CHrec["elapsed"] = parseInt((current - CHrec["startTime"]) / 1000);	
+	document.getElementsByClassName("clock")[0].innerHTML = timerDisplay(CHrec["elapsed"]);
 }
 // When the user clicks the button, open the modal
 function showHistory(s)
@@ -799,7 +1041,7 @@ function saveAdminFile()
 }
 function doSearch(s)
 {
-	// console.log(`in doSearch with ${s}`);
+	console.log(`in doSearch with ${s}`);
 	if (typeof(s) == "undefined")
 	{
 		s = fixSpecialCharacters($("searchBox").value);
@@ -819,7 +1061,7 @@ function doSearch(s)
 		} else { if (isOwner()) {
 			if ($("saveButton") != null) {
 				// if save is enabled, then you have unsaved changes, so prompt to save
-				if (typeof chartRec != "undefined" && $("saveButton").disabled == false) 
+				if (typeof CHrec != "undefined" && $("saveButton").disabled == false) 
 				{
 					if (confirm("Leave without saving?") != true) {
 						return;
@@ -946,8 +1188,7 @@ function songAction(e) {
 	// TODO: in theory nothing should use this, so gotta deal with it
 	let songId = e.target.id.substring(5, 8);
 	let type = e.target.id.substring(0, 5);
-	// console.log(`songAction: type is ${type}, songId is ${songId}`);
-	alert(`songAction: type is ${type}, songId is ${songId}`);
+	console.log(`songAction: type: got here, type is ${type}, songId is ${songId}`);
 	if (type == "sched") {
 		chooseSong(songId);
 	} else if (type == "edit ") {			// close the scheduling page
@@ -957,7 +1198,7 @@ function songAction(e) {
 		showChart(`F${songId}`);
 	} else if (type == "echrt") {
 		alert("E");	
-		chartRec = {"id": songId, "startTime": 0, "elapsed": 0, "sets": [], "errors": []};
+		CHrec = {"id": songId, "startTime": 0, "elapsed": 0, "sets": [], "errors": []};
 		chartComposer(`${songId}0`);
 	} else if (type == "media") {
 		openLink(`../js/${SBdata["repository"]}/${SBlist["songs"][songId]["SB"][Object.keys(SBlist["songs"][songId]["SB"])[0]]}`);
@@ -1189,7 +1430,7 @@ function displayEditScreen(srchResults) {
 	SBdata["currentScreen"] = "edit";
 	let songId = Object.keys(SBlist["songs"]);
 	let rec = SBlist["songs"][songId];
-	console.log(`edit screen for ${songId}, rec is ${rec}`);
+	console.log(`edit screen for ${songId}`);
 	document.gForm.CS.value = rec ["CS"];
 	let reviewArea = createBorderedTable(false);
 	srchResults.appendChild(reviewArea);
@@ -1214,16 +1455,20 @@ function displayEditScreen(srchResults) {
 	ntInput.rows = 32;
 	ntInput.cols = 72;
 	ntInput.id = ntInput.name = "NT";
+	ntInput.disabled = true;
 	ntInput.className = "NTinput";
-	ntInput.value = rec["NT"].split("↩️"); //we run it through /r/n if it doesn't split on this
-	if (ntInput.value.length <= 2) {
-		ntInput.value = rec["NT"].split("\r\n");
-	}
+	ntInput.value = cvtIconToCRLF(rec["NT"]);
 	ntInput.addEventListener("change", (event) => {
-		enableSave(event);
+		sessionStorage.setItem("editFlag", true);
 	});
 	infoPanel.className = "songDetail";
 	let actionBar = infoPanel.appendChild(createActionBar(songId, rec, "edit"));
+	// add listeners to action bar
+	btn = $(`echrt${songId}`); 
+	btn.addEventListener("click", (event) => {
+		CHrec = {"id": songId, "startTime": 0, "elapsed": 0, "sets": [], "errors": []};
+		chartComposer(`${songId}0`);
+	});
 	actionBar.appendChild(createButton(`histo${songId}`, "pnlButton", songAction, "History", `Review history`));
 	actionBar.appendChild(createButton(`copy ${songId}`, "pnlButton", songAction, "Copy", `Copy song information`));
 	let cr = document.createElement("select");
@@ -1398,6 +1643,13 @@ function enableES(item) {
 		enableSave(event);
 	});
 }
+function cvtIconToCRLF(text) {
+	let returnText = ""; 
+	(text.split("↩️")).forEach((item) => {
+		returnText = `${returnText}${item}\n`;
+	}); 
+	return returnText;
+}
 function reshowDetail(e) {
 	console.log(`reshowDetail with ${e}, getSongId() gives ${getCurrentSong}, editFlag is ${sessionStorage.getItem("editFlag")}`);
 	if (sessionStorage.getItem("editFlag") == 'true') {
@@ -1410,6 +1662,7 @@ function reshowDetail(e) {
 	showDetail(getCurrentSong());	// this is the way back to the detail screen if you haven't got the chart (yet)
 }
 function showDetail(songId) {
+	console.log(`showDetail with ${songId}`)
 	SBdata["currentScreen"] = 'detail';
 	sessionStorage.setItem("editFlag", false);
 	let btn;
@@ -1425,11 +1678,22 @@ function showDetail(songId) {
 	});
 	// add listeners for actions
 	// display chart
-	$(`chart${songId}`).addEventListener("click", (event) => {
-		showChart(songId, SBlist["songs"][songId]);	
-	});
-	// close button will also restore last list
-	$(`close${songId}`).addEventListener("click", (event) => {
+	if (SBlist["songs"][songId]["CS"] > SBdata["constants"]["chartStatus"]["NONE"]) {
+		$(`chart${songId}`).addEventListener("click", (event) => {
+			showChart(`D${songId}`);	
+		});
+	// 	// open pdf
+	// 	if (SBlist["songs"][songId]["CS"] > SBdata["constants"]["chartStatus"]["NOPDF"]) {
+	// 		btn = $(`pdf  ${songId}`); 
+	// 		btn.addEventListener("click", (event) => {
+	// 			openLink(`../data/${SBdata["repository"]}/pdfs/${songId}.pdf`);
+	// 		});
+	// 	}	
+	// }
+	}
+		// close button will also restore last list
+	btn = $(`close${songId}`);
+	btn.addEventListener("click", (event) => {
 		// alert("clicked on x");
 		restoreLastList();
 	});
@@ -1472,14 +1736,14 @@ function cancelEdit() {
 }
 function clearMetronomeAndTimer(e) {
 	if (e != null) { e.preventDefault(); }	
-	clearInterval(chartRec["interval"]);				// if timer was on, turn it off
+	clearInterval(CHrec["interval"]);				// if timer was on, turn it off
 	if (SBdata["metronomeStatus"] ==  "on") {
 		play();				// turn metronome off
 		SBdata["metronomeStatus"] = "off";
 	}
-	if (chartRec["elapsed"] > 0) {
-		if (confirm(`Saved time is ${document.gForm.TM.value}. Save updated time of ${chartRec["elapsed"]}?`)) {
-			document.gForm.TM.value = chartRec["elapsed"];
+	if (CHrec["elapsed"] > 0) {
+		if (confirm(`Saved time is ${document.gForm.TM.value}. Save updated time of ${CHrec["elapsed"]}?`)) {
+			document.gForm.TM.value = CHrec["elapsed"];
 			enableSave(e);
 		}
 	}
@@ -1528,6 +1792,174 @@ function makeRadioButton(pct, groupName) {
 	return btn;
 }
 // TODO**************************************starting to put methods below on 5/29/25
+function displayMetaLine(set, setTable, changed) {
+	// console.log(`in displayMetaLine, CH index is ${CH["currentSet"]}`); 
+	let row = setTable.insertRow();			// row for metadata
+	row.style.backgroundColor = "#333";
+	let metaTable = document.createElement("table");		// this set identifier and edit button
+	metaTable.style.width = "100%";
+	let outerDiv = createDiv("outerDiv", "hoverContainer");	// metaRow and span with hoverText
+	let mrow = metaTable.insertRow();	// table will only have one row <td> for setID	
+	let currentSet = CHrec["currentSetIndex"];
+	let bpm = CHrec["meta"]["BPM"];
+	let bpmBox;
+	if (set != null) {
+		if (currentSet == 0) {
+			addTDtoTRtext(SBlist.songs[CHrec["id"]]["TT"], mrow, "chartMeta");
+			addTDtoTRtext(`BPM: ${bpm}`, mrow, "chartMeta");
+			bpmBox = document.createElement("input");
+			bpmBox.type = "text";
+			bpmBox.id = bpmBox.name = "bpmBox";
+			bpmBox.value = bpm;
+			bpmBox.addEventListener("change", (event) => {
+				if (Number.isNaN(bpmBox.value)) {
+					alert("bpm must be numeric");
+				} else if (bpmBox.value < 1 || bpmBox.value > 500) {
+					alert("enter a number between 1 and 500");
+				} else {
+					bpm = bpmBox.value;
+				}	
+			});
+			addTDtoTRnode(bpmBox, mrow, "chartMeta");
+			mrow = metaTable.insertRow();	// only if it's the first set, put a title bar at the top
+		}
+		if (changed == false) {
+			let exitButton = createButton("exitButton", "pnlButton", null, SBdata["constants"]["icons"]["close"], "", false, false);
+			exitButton.addEventListener("click", (event) => {
+				showDetail(getCurrentSong());	
+			});
+			addTDtoTRnode(exitButton, mrow, "chartMeta");
+		}
+		addTDtoTRtext(SBdata["constants"]["chartSetTypes"][set["meta"]["TYP"]], mrow, "chartMeta");
+	} else {
+		addTDtoTRtext("************", mrow, "chartMeta");
+	}
+	let button = createButton(`tempoButton${currentSet}`, "pnlButton", null, SBdata["constants"]["icons"]["tempo"], null);
+	button.addEventListener("click", (event) => metronomeInterface(currentSet, bpm));
+	addTDtoTRnode(button, mrow, "chartMeta");
+	let change = createButton(`changeTempo${currentSet}`, "pnlButton", null, "change", null);
+	change.addEventListener("click", (event) => {
+		myMetronome.stop();
+		$("bpmBox").focus();	
+	});	
+	addTDtoTRnode(change, mrow, "chartMeta");
+	let metronomeOutput = addTDtoTRtext(myMetronome.visual, mrow, "chartMeta");
+	metronomeOutput.id = `metronome${currentSet}`;
+	outerDiv.appendChild(metaTable);
+	// outerDiv.appendChild(hoverSpan);
+	addTDtoTRnode(outerDiv, row);
+	CHrec["linesInColumn"] += 1;
+}
+function displayChartLine(set, line, lineIndex, setTable) {
+	let setLineRow = setTable.insertRow();			// one row for each line in set, holds lineTable
+	if (line === undefined) {
+		return false;
+	}
+	else if (line.length == 1 && line[0]["M"] == 'X') {
+		addTDtoTRnode(document.createElement("hr"), setLineRow);		// no cells, just a <hr>			
+		CHrec["linesInColumn"] += 1;
+	} else if (line.length > 0) {
+		let lineTable = document.createElement("table");  // table of subordinate rows (1, 2, 3, M, and T) for EACH LINE of the set
+		let col = document.createElement("td");
+		col.style.backgroundColor = (lineIndex % 2 == 0) ? "#EEE" : "#DDD";
+		col.appendChild(lineTable);
+		setLineRow.appendChild(col);
+		// for each character in pattern, insert a corresponding row in lineTable and fill it
+		let lineSeq = SBdata["constants"]["chartRowSequence"].split('');
+		lineSeq.forEach((code) => {
+			if (set["meta"]["PTN"].includes(code)) {
+				let row = lineTable.insertRow();
+				set["lines"][lineIndex].forEach((cell, cellIndex) => {
+					if (code == "M") {
+						let chordCode = reapplySpecialCharacters(cell["M"]);
+						if (chordCode == 0 || SBdata["musicConstants"]["tokens"].includes(chordCode)) {
+							addTDtoTRnode(displayChord(chordCode), row);
+						} else {
+							let inv = chordCode.indexOf("i");
+							let cPart, bPart;
+							if (inv > -1) {				// this is an inversion, split it into cPart and bPart
+								cPart = chordCode.slice(0, inv);
+								bPart = parseInt(chordCode.slice(inv + 1));
+							} else {
+								cPart = chordCode;
+								bPart = -1;
+							}
+							let chordInfo = {"chord": SBdata["codeDB"][cPart][set["meta"]["displayKey"]], "symbol": SBdata["codeDB"][cPart]["symbol"]};
+							chordInfo["suffix"] = (cPart.slice(1) == "M") ? "" : cPart.slice(1);
+							chordInfo["notes"] = SBdata["chordDB"][set["meta"]["displayKey"]][chordInfo["chord"]]["notes"];
+							chordInfo["hover"] = `${chordInfo["symbol"]}: ${chordInfo["notes"]}`;
+							if (bPart > -1) {
+								chordInfo["suffix"] = `${chordInfo["chord"]}/${chordInfo["notes"][bPart]}`;
+							}
+							chordInfo["note"] = (chordInfo["suffix"].length > 0) ? chordInfo["chord"].slice(0, chordInfo["suffix"].length * -1) : chordInfo["chord"];
+							addTDtoTRnode(displayChord(chordInfo), row);
+						}
+					} else {
+						addTDtoTRtext(cell[code], row, "chartText");
+					}
+				})
+			} 
+		})
+		CHrec["currentLineIndex"] += 1;
+		CHrec["linesInColumn"] += CHrec["sets"][CHrec["currentSetIndex"]]["meta"]["PTN"].length
+		return true;
+	}	
+}
+function getCHandDisplayChart(arg) {
+	console.log(`getCHandDisplayChart with ${arg}`);
+	let songId = arg.substring(1);
+	let changed = (arg.substring(0, 1) == "C") ? true : false;
+	CHrec["id"] = songId;
+	CHrec["startTime"] = CHrec["elapsed"] = 0;
+	let whereFrom = arg.substring(0, 1);	//  C - edit chart screen, D - detail, E - edit
+	let displayArea = (whereFrom == "C") ? $("textArea") : clearDisplay("chart");
+	displayArea.style.display = "flex";
+	displayArea.style.flexFlow = "row";
+	let chartArea = createDiv("chartArea", "panel");
+	displayArea.appendChild(chartArea);
+	chartArea.style.backgroundColor = "purple";
+	chartArea.style.position = "absolute";
+	chartArea.style.left = "3.2em";
+	let setTable = document.createElement("table");
+	CHrec["currentSetIndex"] = 0;
+	CHrec["sets"].forEach((set) => {
+		// console.log("currentSetIndex: " + CHrec["currentSetIndex"]);
+		displayMetaLine(set, setTable, changed);
+		CHrec["currentLineIndex"] = 0;
+		set["lines"].forEach((line) => {
+			// console.log("currentLineIndex: " + CHrec["currentLineIndex"]);
+			displayChartLine(set, line, CHrec["currentLineIndex"], setTable);
+		});
+		CHrec["currentSetIndex"] += 1;
+	});
+	displayMetaLine(null, setTable);
+	chartArea.appendChild(setTable);
+}
+function showChart(arg) {
+	console.log(`in showChart with ${arg}`);
+	myMetronome.stop();
+	let songId = arg.substring(1);
+	let xhttp = new XMLHttpRequest();
+	xhttp.onreadystatechange = function() {
+		if (this.readyState == 4 && this.status == 200) {
+			serverCall(false);
+			// console.log(this.responseText);
+			CHrec = JSON.parse(this.responseText);
+			// console.log(CHrec);
+			if (!Array.isArray(CHrec["sets"]) || !CHrec["sets"].length) {
+				alert("Errors in chart; cannot be displayed"); 
+			} else {
+				getCHandDisplayChart(arg);
+			}
+		}
+	};
+	let g = document.gForm.gId.value;
+	let r = document.gForm.rr.value;
+	// console.log(inp);
+	serverCall(true);
+	xhttp.open("POST", "CHmgr.py?s=" + songId + "&g=" + g + "&r=" + r + "&inp=get", true);
+	xhttp.send();
+}
 function clearDisplay(type) {
 	let srchResults = $("searchResults");
 	sessionStorage.setItem("screen", type);
@@ -1542,13 +1974,55 @@ function createActionBar(songId, rec, forScreen) {
 	// action bar appears on
 	//		detail screen (horizontal)
 	//		edit screen (horizontal)
+	//		edit chart (horizontal) (C)
+	// console.log(`in createActionBar with ${songId}, forScreen ${forScreen}`);
+	// console.log(rec);
 	let actionBar = createDiv("actionBar", "panel");
 	actionBar.style.display = "flex";
 	// on the detail screen and the chart, print the title big
 	if (forScreen == "edit") {
 		actionBar.appendChild(createButton("saveButton", "pnlButton", editSong, SBdata["constants"]["icons"]["save"], "Save changes", false, true));	
-		// green X -- edit   reshowDetail()
-		actionBar.appendChild(createButton(`detai${songId}`, "pnlButton", reshowDetail, SBdata["constants"]["icons"]["close"], `Close`));	
+	} else if (forScreen == "detail") {
+		actionBar.appendChild(getTitleBar(rec));
+	}	
+	if (isOwner()) {
+		// for owners, an edit record button on the detail screen only
+		if (forScreen == "detail") {
+			actionBar.appendChild(createButton(`edit ${songId}`, "pnlButton", null, SBdata["constants"]["icons"]["edit"], `Edit song record for ${rec["TT"]}`));
+			actionBar.appendChild(createButton(`chart${songId}`, "pnlButton", null, SBdata["constants"]["icons"]["chart"], `Chord chart`));
+		} else if (forScreen == "edit") {
+			// edit chart only appears on edit screen
+			actionBar.appendChild(createButton(`echrt${songId}`, "pnlButton", null, SBdata["constants"]["icons"]["edit"], `Edit chart input for ${SBlist["songs"][songId]["TT"]}`));
+		} else if (forScreen == "editC") {
+			actionBar.appendChild(createButton("backButton", "chartButton", backButton, SBdata["constants"]["icons"]["close"], "close"));
+			actionBar.appendChild(createButton("renderButton", "chartButton", buildCHrec, "Render", "render chart from input and save"));
+			return actionBar;
+		}	
+	} else {
+		// for non-owners, there are like buttonsc
+		// like buttons for User role. 
+		// If there's already a tag for this user,
+		// highlight it, id it as "N", and clicking will turn it off -- "Y" will turn it on
+		// TODO Ys and Ns for U role
+		let id, clr;
+		if (rec["TG"].includes(SBdata["userName"])) {
+			id = `likeN${rec}`;
+			clr = "lightgreen";
+		} else {
+			id = `likeY${rec}`;
+			clr = "lavender";
+		}
+	}
+	// view chart, links, and SBs
+	if ((forScreen == "edit")) {
+		// let chartStatus = rec["CS"];
+		// if ( chartStatus > SBdata["constants"]["chartStatus"]["NONE"]) {
+		// 	let returnValues = {"detail": "D", "edit": "E", "composer": "C"};
+		// 	actionBar.appendChild(createButton(`chart${songId}`, "pnlButton", null, SBdata["constants"]["icons"]["chart"], `Chord chart`));
+		// 	if (chartStatus > SBdata["constants"]["chartStatus"]["NOPDF"]) {
+		// 		actionBar.appendChild(createButton(`pdf  ${songId}`, "pnlButton", songAction, "pdf", `PDF of chart for ${songId}`, true));
+		// 	}
+		// }
 		Object.keys(rec["SB"]).forEach((item) => {
 			let titleInfo = getCannedLabel(item);
 			actionBar.appendChild(createButton(`media${songId}${item}`, "pnlButton", songAction, titleInfo["label"], titleInfo["hover"]));
@@ -1557,35 +2031,27 @@ function createActionBar(songId, rec, forScreen) {
 			let titleInfo = getCannedLabel(item);
 			actionBar.appendChild(createButton(`link ${songId}${item}`, "pnlButton", songAction, titleInfo["label"], titleInfo["hover"]));
 		});
-		return actionBar;
+	} 
+	// green X -- chartE returns to edit screen
+	// green X -- edit   returns to detail screen
+	// green X -- detail does not appear at all
+	// if (["edit", "chartD"].includes(forScreen)) { // return to detail screen
+	if (forScreen == "edit") { // return to detail screen
+		actionBar.appendChild(createButton(`detai${songId}`, "pnlButton", reshowDetail, SBdata["constants"]["icons"]["close"], `Close`));	
+	} else if (forScreen == "chartE") { // get edit screen from storage, and redisplay it
+		SBlist = JSON.parse(sessionStorage.getItem("editScreen"));
+		displaySongList();
 	} else if (forScreen == "detail") {
-		actionBar.appendChild(getTitleBar(rec));
-		actionBar.appendChild(createButton(`chart${songId}`, "pnlButton", null, SBdata["constants"]["icons"]["chart"], `Chord chart`));
-		if (isOwner()) {
-			actionBar.appendChild(createButton(`edit ${songId}`, "pnlButton", null, SBdata["constants"]["icons"]["edit"], `Edit song record for ${rec["TT"]}`));
-		}	
-		actionBar.appendChild(createButton(`close${songId}`, "pnlButton", restoreLastList, SBdata["constants"]["icons"]["close"], `Close`));
+		actionBar.appendChild(createButton(`close${songId}`, "pnlButton", restoreLastList, SBdata["constants"]["icons"]["close"], `Close`));	
+	// } else if (forScreen == "chartC") {
+	// 	alert("chartC - what were you doing to make this happen?");
+	}
+	// for detail, you just store it to be displayed later
+	if (forScreen == "detail") {
 		rec["HTMLActionBar"] = actionBar.outerHTML;
-	}	
-	// if (!isOwner()) {
-	// 	// for non-owners, there are like buttonsc
-	// 	// like buttons for User role. 
-	// 	// If there's already a tag for this user,
-	// 	// highlight it, id it as "N", and clicking will turn it off -- "Y" will turn it on
-	// 	// TODO Ys and Ns for U role
-	// 	let id, clr;
-	// 	if (rec["TG"].includes(SBdata["userName"])) {
-	// 		id = `likeN${rec}`;
-	// 		clr = "lightgreen";
-	// 	} else {
-	// 		id = `likeY${rec}`;
-	// 		clr = "lavender";
-	// 	}
-	// }
-	// if (forScreen == "detail") {
-	// } else {
-	// 	return actionBar;
-	// }
+	} else {
+		return actionBar;
+	}
 }	
 function createTagDisplays(rec, detailRow) {
 	// if edit: list all tags with checkBoxes for deletion
@@ -1773,9 +2239,21 @@ function getTitleBar(rec) {
 	title.innerText = rec["TT"];
 	return title;
 }
+function keyWordIncluded(obj, keyWord) {
+	// using this vs forEach, they both work
+	if (Object.keys(obj).includes(keyWord)) {
+			return true;
+	}
+	return false;
+}
+function showChartButton(songId, btn) {
+	btn.addEventListener("click", (event) => {
+		showChart(`D${songId}`);	
+	});
+}
 function metronome() {
 	// console.log(myMetronome.visual);
-	for (let i = 0; i < CHrec["sets"]; i++) {	// +1 is to account for ending metaline
+	for (let i = 0; i < CHrec.sets.length; i++) {	// +1 is to account for ending metaline
 		$(`metronome${i}`).innerText = myMetronome.visual;
 	}
 }
